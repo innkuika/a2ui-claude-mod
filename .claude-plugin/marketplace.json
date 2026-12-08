@@ -1,0 +1,5 @@
+{
+  "name": "a2ui-claude-mod",
+  "owner": { "name": "innkuika" },
+  "plugins": [{ "name": "a2ui", "source": "./" }]
+}
