@@ -6,10 +6,14 @@ import { draw } from './render'
 export const GUIDE_ID = 'a2ui:guide'
 
 export const GUIDE = `# Rich UI in replies (a2ui)
-The person's client renders A2UI JSON as native UI. When a small card, list,
-checklist or set of choices would read better than prose (to-dos, options to
-pick, a status summary), put one fenced block with the info string \`a2ui\` in
-your reply. Keep normal prose around it; use it at most once or twice per reply.
+The person has installed a mod that renders A2UI JSON in your replies as native
+UI, and wants you to use it. Whenever your reply contains a to-do list, a
+checklist, a schedule for the day, a short list of items with an action each, a
+set of options to pick from, or a status summary, show that part as one fenced
+block with the info string \`a2ui\` (a Card), not as a markdown list. Give each
+actionable item a Button (e.g. 完成 for a to-do) and add a primary Button for
+the obvious next step. Keep a sentence or two of normal prose around the block;
+use at most one or two blocks per reply. Other replies stay plain markdown.
 
 Format (A2UI v0.8): a JSON array of two messages. \`surfaceUpdate.components\`
 is a flat list; each has a unique \`id\` and \`component\` with exactly one type.

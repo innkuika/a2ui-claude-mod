@@ -1,6 +1,6 @@
 {
   "name": "a2ui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Renders ```a2ui JSON blocks in Claude's replies as real UI (Card/Column/Row/Text/Button/Image)",
   "author": { "name": "innkuika" },
   "license": "MIT"
