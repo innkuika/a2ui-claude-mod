@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { parseA2ui, splitFences } from './a2ui'
+import { actionText, parseA2ui, splitFences } from './a2ui'
 import { GUIDE_ID } from './register'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
@@ -76,7 +76,8 @@ describe('parseA2ui', () => {
     )
     expect(r).toEqual({
       ok: true,
-      root: { type: 'Card', id: 'c', child: { type: 'Text', id: 't', text: 'Hi', hint: 'h1' } },
+      root: { type: 'Card', id: 'c', child: { type: 'Text', id: 't', text: { literal: 'Hi' }, hint: 'h1' } },
+      data: {},
     })
   })
 
@@ -91,23 +92,29 @@ describe('parseA2ui', () => {
   test('nested shorthand', () => {
     const r = parseA2ui('{"Card":{"child":{"Column":{"children":[{"Text":{"text":"x"}},{"Button":{"label":"Go","action":{"name":"go now"}}}]}}}}')
     expect(r.ok).toBe(true)
-    if (r.ok && r.root.type === 'Card' && r.root.child.type === 'Column') {
-      expect(r.root.child.children[1]).toMatchObject({ type: 'Button', label: 'Go', action: 'go now' })
+    if (r.ok && r.root.type === 'Card' && r.root.child.type === 'Column' && r.root.child.children.kind === 'list') {
+      expect(r.root.child.children.nodes[1]).toMatchObject({
+        type: 'Button',
+        label: { literal: 'Go' },
+        action: { name: 'go now', context: [] },
+      })
     }
   })
 
   test('button action context is appended', () => {
     const r = parseA2ui('{"Button":{"label":"OK","action":{"name":"done","context":[{"key":"id","value":{"literalString":"7"}}]}}}')
-    expect(r.ok && r.root.type === 'Button' && r.root.action).toBe('done（id: 7）')
+    expect(r.ok && r.root.type === 'Button' && actionText(r.root.action, '', () => undefined, 'OK')).toBe('done（id: 7）')
   })
 
   for (const [name, src, msg] of [
     ['bad JSON', '{"Card":', /bad JSON/],
-    ['unknown type', '{"Slider":{}}', /no components/],
-    ['unknown component type in flat form', '{"components":[{"id":"a","component":{"Slider":{}}}],"root":"a"}', /unsupported component type "Slider"/],
+    ['unknown type', '{"Carousel":{}}', /no components/],
+    ['unknown component type in flat form', '{"components":[{"id":"a","component":{"Carousel":{}}}],"root":"a"}', /unsupported component type "Carousel"/],
     ['missing id', '{"components":[{"id":"a","component":{"Card":{"child":"zz"}}}],"root":"a"}', /unknown id "zz"/],
     ['cycle', '{"components":[{"id":"a","component":{"Card":{"child":"b"}}},{"id":"b","component":{"Card":{"child":"a"}}}],"root":"a"}', /cycle/],
-    ['data binding', '{"Text":{"text":{"path":"/x"}}}', /data path/],
+    ['a value with neither path nor literal', '{"Text":{"text":{"path":""}}}', /must be a value/],
+    ['a slider with no range', '{"Slider":{"minValue":5,"maxValue":5}}', /maxValue above minValue/],
+    ['a template with no dataBinding', '{"components":[{"id":"a","component":{"List":{"children":{"template":{"componentId":"b"}}}}},{"id":"b","component":{"Text":{"text":"x"}}}],"root":"a"}', /dataBinding/],
   ] as const) {
     test(`fails on ${name}`, () => {
       const r = parseA2ui(src)
@@ -151,7 +158,7 @@ test('the today card draws on every surface, and 完成 fills the prompt', async
 
 for (const [name, text] of [
   ['bad JSON', 'look:\n```a2ui\n{"Card": \n```'],
-  ['an unsupported component', 'look:\n```a2ui\n{"Slider":{}}\n```'],
+  ['an unsupported component', 'look:\n```a2ui\n{"Carousel":{}}\n```'],
   ['a block still streaming', 'look:\n```a2ui\n[{"surfaceUpdate"'],
   ['no block at all', 'just text'],
 ] as const) {
@@ -194,4 +201,124 @@ test('the guide example itself renders', async ($, on) => {
   const ui = await $.ui.mount({ ...MSG, surface: 'mobile', props: props(example) })
   expect(await ui.findAll({ type: 'Button' })).toHaveLength(2)
   await ui.unmount()
+})
+
+const block = (json: string) => `看这里：\n\n\`\`\`a2ui\n${json}\n\`\`\`\n`
+
+const FORM = block(`[{"surfaceUpdate":{"components":[
+ {"id":"card","component":{"Card":{"child":"col"}}},
+ {"id":"col","component":{"Column":{"children":{"explicitList":["name","veg","spice","when","drinks","size","go"]}}}},
+ {"id":"name","component":{"TextField":{"label":{"literalString":"姓名"},"text":{"path":"/name"}}}},
+ {"id":"veg","component":{"CheckBox":{"label":{"literalString":"吃素"},"value":{"path":"/veg","literalBoolean":false}}}},
+ {"id":"spice","component":{"MultipleChoice":{"selections":{"path":"/spice","literalArray":["mild"]},"maxAllowedSelections":1,
+   "options":[{"label":{"literalString":"微辣"},"value":"mild"},{"label":{"literalString":"特辣"},"value":"hot"}]}}},
+ {"id":"when","component":{"DateTimeInput":{"value":{"path":"/when"},"enableDate":true,"enableTime":true}}},
+ {"id":"drinks","component":{"MultipleChoice":{"selections":{"path":"/drinks"},"maxAllowedSelections":2,
+   "options":[{"label":{"literalString":"茶"},"value":"tea"},{"label":{"literalString":"咖啡"},"value":"coffee"},{"label":{"literalString":"果汁"},"value":"juice"}]}}},
+ {"id":"size","component":{"Slider":{"value":{"path":"/people","literalNumber":2},"minValue":1,"maxValue":10}}},
+ {"id":"gol","component":{"Text":{"text":{"literalString":"提交"}}}},
+ {"id":"go","component":{"Button":{"child":"gol","primary":true,"action":{"name":"订位","context":[
+   {"key":"姓名","value":{"path":"/name"}},{"key":"吃素","value":{"path":"/veg"}},{"key":"辣度","value":{"path":"/spice"}},
+   {"key":"时间","value":{"path":"/when"}},{"key":"饮料","value":{"path":"/drinks"}},{"key":"人数","value":{"path":"/people"}}]}}}}
+]}},{"beginRendering":{"root":"card"}}]`)
+
+test('a form keeps what the person enters, and submit sends it', async ($, on) => {
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+    return { isFilled: true, text: e.text, cursor: e.text.length }
+  })
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...MSG, surface, props: props(FORM) })
+    await ui.input({ key: 'b0:name', text: '小墨鱼' })
+    await ui.press({ key: 'b0:veg' })
+    expect(await ui.find({ type: 'Button', text: /☑ 吃素/ })).toBeDefined()
+    await ui.select({ key: 'b0:spice', value: 'hot' })
+    await ui.input({ key: 'b0:when', text: '2026-12-18 19:00' })
+    await ui.press({ key: 'b0:drinks:tea' })
+    await ui.press({ key: 'b0:drinks:coffee' })
+    // Two at most: a third pick is ignored.
+    await ui.press({ key: 'b0:drinks:juice' })
+    await ui.press({ key: 'b0:size:up' })
+    await ui.press({ key: 'b0:size:up' })
+    await ui.press({ key: 'b0:go' })
+    await ui.unmount()
+  }
+
+  expect(filled).toEqual(
+    SURFACES.map(
+      () => '订位（姓名: 小墨鱼，吃素: true，辣度: hot，时间: 2026-12-18 19:00，饮料: tea、coffee，人数: 4）',
+    ),
+  )
+})
+
+test('a template draws one row per entry of the data model', async ($, on) => {
+  const filled: string[] = []
+  on('prompt.fill', (_, e) => {
+    filled.push(e.text)
+    return { isFilled: true, text: e.text, cursor: e.text.length }
+  })
+  const LIST = block(`[{"dataModelUpdate":{"contents":[{"key":"items","valueMap":[
+   {"key":"0","valueMap":[{"key":"name","valueString":"牛奶"},{"key":"qty","valueNumber":2}]},
+   {"key":"1","valueMap":[{"key":"name","valueString":"鸡蛋"},{"key":"qty","valueNumber":12}]}]}]}},
+  {"surfaceUpdate":{"components":[
+   {"id":"card","component":{"Card":{"child":"list"}}},
+   {"id":"list","component":{"List":{"children":{"template":{"componentId":"row","dataBinding":"/items"}}}}},
+   {"id":"row","component":{"Row":{"children":{"explicitList":["n","q","b"]}}}},
+   {"id":"n","component":{"Text":{"text":{"path":"name"}}}},
+   {"id":"q","component":{"Text":{"text":{"path":"qty"}}}},
+   {"id":"bl","component":{"Text":{"text":{"literalString":"买了"}}}},
+   {"id":"b","component":{"Button":{"child":"bl","action":{"name":"买了","context":[{"key":"东西","value":{"path":"name"}}]}}}}
+  ]}},{"beginRendering":{"root":"card"}}]`)
+
+  const ui = await $.ui.mount({ ...MSG, surface: 'mobile', props: props(LIST) })
+  expect(await ui.find({ type: 'Text', text: '牛奶' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '12' })).toBeDefined()
+  expect(await ui.findAll({ type: 'Button' })).toHaveLength(2)
+  await ui.press({ key: 'b0:b@/items/1' })
+  await ui.unmount()
+  expect(filled).toEqual(['买了（东西: 鸡蛋）'])
+})
+
+test('tabs switch and a modal opens and closes', async $ => {
+  const TABS = block(`[{"surfaceUpdate":{"components":[
+   {"id":"tabs","component":{"Tabs":{"tabItems":[
+     {"title":{"literalString":"今天"},"child":"a"},{"title":{"literalString":"明天"},"child":"m"}]}}},
+   {"id":"a","component":{"Text":{"text":{"literalString":"今天的内容"}}}},
+   {"id":"m","component":{"Modal":{"entryPointChild":"mb","contentChild":"mc"}}},
+   {"id":"mbl","component":{"Text":{"text":{"literalString":"详情"}}}},
+   {"id":"mb","component":{"Button":{"child":"mbl","action":{"name":"open"}}}},
+   {"id":"mc","component":{"Text":{"text":{"literalString":"明天的详情"}}}}
+  ]}},{"beginRendering":{"root":"tabs"}}]`)
+
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...MSG, surface, props: props(TABS) })
+    expect(await ui.find({ type: 'Text', text: '今天的内容' })).toBeDefined()
+    await ui.press({ key: 'b0:tabs:tab1' })
+    expect(await ui.find({ type: 'Text', text: '今天的内容' })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: '明天的详情' })).toBeUndefined()
+    await ui.press({ key: 'b0:m:open' })
+    expect(await ui.find({ type: 'Text', text: '明天的详情' })).toBeDefined()
+    await ui.press({ key: 'b0:m:close' })
+    expect(await ui.find({ type: 'Text', text: '明天的详情' })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('icons, dividers and media draw on every surface', async $ => {
+  const MISC = block(`{"Column":{"children":[
+   {"Row":{"children":[{"Icon":{"name":{"literalString":"star"}}},{"Text":{"text":"收藏"}}]}},
+   {"Divider":{}},
+   {"Video":{"url":{"literalString":"https://example.com/v.mp4"}}},
+   {"AudioPlayer":{"url":{"literalString":"https://example.com/a.mp3"},"description":{"literalString":"播客"}}}
+  ]}}`)
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...MSG, surface, props: props(MISC) })
+    expect(await ui.find({ type: 'Text', text: '★' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /─+/ })).toBeDefined()
+    expect(await ui.find({ type: 'Link', text: /视频/ })).toBeDefined()
+    expect(await ui.find({ type: 'Link', text: /播客/ })).toBeDefined()
+    await ui.unmount()
+  }
 })
