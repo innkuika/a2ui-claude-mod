@@ -29,6 +29,7 @@ or { path: "/a/b" } to read the data model (inputs write there), or both (the
 literal is the initial value).
 Types:
 - Card { child }
+- Any component may carry \`weight\` beside its id ({"id":"t","weight":1,"component":…}): in a Row it takes that share of the spare room. For a list row, give the text weight 1 so its Button sits at the right edge.
 - Column / Row { children: { explicitList: [ids] } or { template: { componentId, dataBinding: "/items" } }, distribution?: start|center|end|spaceBetween|spaceAround|spaceEvenly, alignment?: start|center|end|stretch }
   A template draws componentId once per entry of the list at dataBinding; paths without a leading / inside it are relative to the entry.
 - List { children, direction?: vertical|horizontal, alignment? }
@@ -36,7 +37,7 @@ Types:
 - Icon { name } (check, close, add, delete, edit, star, favorite, home, search, settings, mail, phone, calendarToday, locationOn, shoppingCart, warning, info, …)
 - Image { url, altText? } (only data:image/png;base64 draws; otherwise its alt text)
 - Video { url } / AudioPlayer { url, description? } (drawn as a link)
-- Divider { axis?: horizontal|vertical }
+- Divider { axis?: horizontal|vertical } (between sections only; never between the rows of a list, whose spacing already separates them)
 - Button { child: id of a Text (the label), primary?: bool, action: { name, context?: [{ key, value }] } }
   Pressing it puts \`action.name\` into the person's prompt box for them to send,
   so write the name as the message they would send, e.g. "完成：写周报". Context
@@ -109,6 +110,7 @@ export const register: Register = on => {
       const { data } = parsed
       const view: View = {
         scope,
+        surface: e.surface,
         get: reader(data, state, scope),
         ui: key => state[uiKey(key)],
         setUi: (key, value) => update($, member, s => ({ ...s, [uiKey(key)]: value })),
@@ -124,7 +126,7 @@ export const register: Register = on => {
     }
 
     return (
-      <Box flexDirection="column" gap={1}>
+      <Box flexDirection="column" gap="sm">
         {parts}
       </Box>
     )

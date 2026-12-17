@@ -14,6 +14,8 @@ type Els = ElementTable
 export type View = {
   /** Keeps keys unique across blocks of one reply. */
   scope: string
+  /** The drawing surface: the terminal draws in cells, the rest in pixels. */
+  surface: string
   /** The value at an absolute path: an edit first, then the block's data. */
   get: (path: string) => unknown
   /** A UI value of this block, by key. */
@@ -169,16 +171,30 @@ export function draw(els: Els, node: UiNode, view: View, base = ''): RenderEleme
   // Unique per block, per component, per template entry.
   const key = (suffix = '') => `${view.scope}:${node.id}${base === '' ? '' : `@${base}`}${suffix}`
 
-  const kids = (n: Extract<UiNode, { children: unknown }>): RenderElement[] => {
-    if (n.children.kind === 'list') return n.children.nodes.map(c => go(c))
+  // A child with a weight takes that share of the spare room; in a column a
+  // lone control keeps its own width instead of stretching across the card.
+  const place = (c: UiNode, b: string, isColumn: boolean): RenderElement => {
+    const drawn = go(c, b)
+    if (c.weight !== undefined) {
+      return (
+        <Box flexGrow={c.weight} flexShrink={1} flexDirection="column">
+          {drawn}
+        </Box>
+      )
+    }
+    if (isColumn && CONTROLS.has(c.type)) return <Box flexDirection="row">{drawn}</Box>
+    return drawn
+  }
+  const kids = (n: Extract<UiNode, { children: unknown }>, isColumn: boolean): RenderElement[] => {
+    if (n.children.kind === 'list') return n.children.nodes.map(c => place(c, base, isColumn))
     const { dataBinding, node: tpl } = n.children
-    return templateEntries(view.get(dataBinding), dataBinding).map(entry => go(tpl, entry))
+    return templateEntries(view.get(dataBinding), dataBinding).map(entry => place(tpl, entry, isColumn))
   }
 
   switch (node.type) {
     case 'Card':
       return (
-        <Box flexDirection="column" borderStyle="round" paddingX={1}>
+        <Box flexDirection="column" borderStyle="round" paddingX="md" paddingY="sm" gap="sm">
           {go(node.child)}
         </Box>
       )
@@ -188,10 +204,11 @@ export function draw(els: Els, node: UiNode, view: View, base = ''): RenderEleme
         return (
           <Box
             flexDirection="column"
+            gap="sm"
             justifyContent={node.distribution && JUSTIFY[node.distribution]}
             alignItems={node.alignment && ALIGN[node.alignment]}
           >
-            {kids(node)}
+            {kids(node, true)}
           </Box>
         )
       }
@@ -201,12 +218,11 @@ export function draw(els: Els, node: UiNode, view: View, base = ''): RenderEleme
       return (
         <Box
           flexDirection="row"
-          flexWrap="wrap"
-          gap={1}
+          gap="sm"
           justifyContent={node.distribution && JUSTIFY[node.distribution]}
           alignItems={ALIGN[node.alignment ?? 'center']}
         >
-          {kids(node)}
+          {kids(node, false)}
         </Box>
       )
     case 'Text':
@@ -214,7 +230,14 @@ export function draw(els: Els, node: UiNode, view: View, base = ''): RenderEleme
     case 'Icon':
       return <Text>{textOf(view, node, base)}</Text>
     case 'Divider':
-      return node.axis === 'vertical' ? <Text dimColor>│</Text> : <Text dimColor>{'─'.repeat(24)}</Text>
+      if (node.axis === 'vertical') return <Text dimColor>│</Text>
+      // One dim row of rules, clipped at the card's edge. (A bordered empty Box
+      // draws as a hollow box on Desktop, whose borders take their own inset.)
+      return (
+        <Text dimColor wrap="clip">
+          {'─'.repeat(160)}
+        </Text>
+      )
     case 'Button': {
       const label = textOf(view, node, base) || '…'
       const { action } = node
@@ -247,8 +270,8 @@ export function draw(els: Els, node: UiNode, view: View, base = ''): RenderEleme
     case 'Tabs': {
       const picked = Math.min(asNumber(view.ui(key()), 0), node.tabs.length - 1)
       return (
-        <Box flexDirection="column" gap={1}>
-          <Box flexDirection="row" flexWrap="wrap" gap={1}>
+        <Box flexDirection="column" gap="sm">
+          <Box flexDirection="row" flexWrap="wrap" gap="xs">
             {node.tabs.map((t, i) => (
               <Button
                 key={key(`:tab${i}`)}
@@ -266,10 +289,10 @@ export function draw(els: Els, node: UiNode, view: View, base = ''): RenderEleme
       const open = view.ui(key()) === true
       const label = textOf(view, node.entry, base) || '…'
       return (
-        <Box flexDirection="column" gap={1}>
+        <Box flexDirection="column" gap="sm" alignItems="flex-start">
           <Button key={key(':open')} label={`${open ? '▾' : '▸'} ${label}`} onPress={() => view.setUi(key(), !open)} />
           {open && (
-            <Box flexDirection="column" borderStyle="round" paddingX={1}>
+            <Box flexDirection="column" borderStyle="round" paddingX="md" paddingY="sm" gap="sm" alignSelf="auto">
               {go(node.content)}
               <Button key={key(':close')} label="✕ 关闭" onPress={() => view.setUi(key(), false)} />
             </Box>
@@ -305,7 +328,7 @@ export function draw(els: Els, node: UiNode, view: View, base = ''): RenderEleme
       if (node.fieldType === 'number' && text !== '' && !Number.isFinite(Number(text))) bad = true
       const save = (v: string) => view.edit(at, () => v)
       return (
-        <Box flexDirection="column">
+        <Box flexDirection="column" gap="xs">
           <Input
             key={key()}
             label={label === '' ? undefined : label}
@@ -346,7 +369,7 @@ export function draw(els: Els, node: UiNode, view: View, base = ''): RenderEleme
       }
       const max = node.max
       return (
-        <Box flexDirection="column">
+        <Box flexDirection="column" alignItems="flex-start">
           {options.map(o => (
             <Button
               key={key(`:${o.value}`)}
@@ -374,16 +397,20 @@ export function draw(els: Els, node: UiNode, view: View, base = ''): RenderEleme
       const move = (d: number) =>
         view.edit(at, cur => Math.min(max, Math.max(min, asNumber(cur, fallback) + d)))
       return (
-        <Box flexDirection="row" gap={1} alignItems="center">
+        <Box flexDirection="row" gap="sm" alignItems="center">
           <Button key={key(':down')} label="−" onPress={() => move(-step)} />
-          <Progress label={node.id} value={value - min} max={range} valueText={String(value)} />
-          <Text>{String(value)}</Text>
+          <Box flexGrow={1} flexShrink={1} flexDirection="column">
+            <Progress label={node.id} value={value - min} max={range} valueText={String(value)} />
+          </Box>
           <Button key={key(':up')} label="＋" onPress={() => move(step)} />
         </Box>
       )
     }
   }
 }
+
+/** Controls that keep their own width rather than fill a column. */
+const CONTROLS = new Set<UiNode['type']>(['Button', 'CheckBox', 'Modal', 'Icon'])
 
 const PLACEHOLDER = {
   shortText: undefined,

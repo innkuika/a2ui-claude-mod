@@ -316,9 +316,19 @@ test('icons, dividers and media draw on every surface', async $ => {
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...MSG, surface, props: props(MISC) })
     expect(await ui.find({ type: 'Text', text: '★' })).toBeDefined()
+    // A divider is one clipped row of rules: no bordered Box, which Desktop draws hollow.
     expect(await ui.find({ type: 'Text', text: /─+/ })).toBeDefined()
     expect(await ui.find({ type: 'Link', text: /视频/ })).toBeDefined()
     expect(await ui.find({ type: 'Link', text: /播客/ })).toBeDefined()
     await ui.unmount()
   }
+})
+
+test('a weighted child grows, and a lone button keeps its own width', () => {
+  const r = parseA2ui(
+    '{"components":[{"id":"r","component":{"Row":{"children":{"explicitList":["t","b"]}}}},' +
+      '{"id":"t","weight":1,"component":{"Text":{"text":"写周报"}}},' +
+      '{"id":"b","component":{"Button":{"label":"完成","action":{"name":"完成：写周报"}}}}],"root":"r"}',
+  )
+  expect(r.ok && r.root.type === 'Row' && r.root.children.kind === 'list' && r.root.children.nodes.map(n => n.weight)).toEqual([1, undefined])
 })

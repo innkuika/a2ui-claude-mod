@@ -25,7 +25,10 @@ export type Children =
   /** One `node` per entry of the array or object at `dataBinding`. */
   | { kind: 'template'; dataBinding: string; node: UiNode }
 
-export type UiNode =
+/** `weight`: A2UI's flex-grow, set beside `id`; the child takes that share of a Row's spare room. */
+export type UiNode = UiBody & { weight?: number }
+
+type UiBody =
   | { type: 'Card'; id: string; child: UiNode }
   | {
       type: 'Column' | 'Row' | 'List'
@@ -438,7 +441,7 @@ function resolveId(ctx: Ctx, id: string, depth: number): UiNode {
   if (comp === undefined) fail(`unknown id "${id}"`)
   if (ctx.seen.has(id)) fail(`cycle at "${id}"`)
   ctx.seen.add(id)
-  const node = build(ctx, (comp as Raw).component as Raw, id, depth)
+  const node = withWeight(build(ctx, (comp as Raw).component as Raw, id, depth), (comp as Raw).weight)
   ctx.seen.delete(id)
   return node
 }
@@ -449,11 +452,16 @@ function child(ctx: Ctx, ref: unknown, parent: string, depth: number): UiNode {
   if (isObj(ref)) {
     // Inline components may also be written `{ id, component: { Type } }`.
     if (isObj(ref.component)) {
-      return build(ctx, ref.component, typeof ref.id === 'string' ? ref.id : `${parent}.${ctx.auto++}`, depth)
+      const id = typeof ref.id === 'string' ? ref.id : `${parent}.${ctx.auto++}`
+      return withWeight(build(ctx, ref.component, id, depth), ref.weight)
     }
     return build(ctx, ref, `${parent}.${ctx.auto++}`, depth)
   }
   return fail(`bad child under "${parent}"`)
+}
+
+function withWeight(node: UiNode, weight: unknown): UiNode {
+  return typeof weight === 'number' && weight > 0 && Number.isFinite(weight) ? { ...node, weight } : node
 }
 
 function need(v: unknown, id: string, field: string): unknown {
